@@ -24,6 +24,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 PROMPTS = ROOT + "/projects/linux/prompts"
+NOTES = os.path.dirname(os.path.realpath(__file__)) + "/notes"  # this skill's own
 WORKFLOW = ROOT + "/src/workflows/linux_patch_review.rs"
 
 # Stage name -> guide, in the order sashiko lists them.
@@ -226,7 +227,7 @@ def code_notes(repo, base, files, ids, changed, full):
 
 def maintainer_notes(files, ids):
     names, out = [], []
-    for path in sorted(glob.glob(PROMPTS + "/maintainers/*.md")):
+    for path in sorted(glob.glob(PROMPTS + "/maintainers/*.md") + glob.glob(NOTES + "/*.md")):
         head, body = read(path).split("+++", 2)[1:]
 
         def field(key):
@@ -278,6 +279,57 @@ def leftovers(repo, sha, diff):
                      if 0 < len(h) <= MAX_LEFTOVERS) or "none"
 
 
+def unlisted(repo, sha, diff, files):
+    """Functions and tables that name most neighbours of a new enum or struct
+    member but not the member itself."""
+    member = re.compile(r"\s+(?:[\w\s*]*[\s*])?([A-Za-z_]\w*)(?:\[.*\])?(?:\s*=[^,;]*)?[,;]")
+    indent = lambda line: len(line) - len(line.lstrip())
+    families, path, text, n = {}, None, [], 0
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.endswith((".c", ".h")) else None
+            text = (git(repo, "show", f"{sha}:{path}") or "").split("\n") if path else []
+        elif line.startswith("@@"):
+            n = int(re.search(r"\+(\d+)", line)[1]) - 1
+        elif path and line[:1] in ("+", " "):
+            n += 1
+            m = line[0] == "+" and member.match(line[1:])
+            if not m or n > len(text):
+                continue
+            depth, top, end = indent(text[n - 1]), n - 1, n
+            while top > 0 and not (text[top - 1].strip() and indent(text[top - 1]) < depth):
+                top -= 1
+            if not top or not re.search(r"\b(enum|struct|union)\b.*\{", text[top - 1]):
+                continue
+            while end < len(text) and not (text[end].strip() and indent(text[end]) < depth):
+                end += 1
+            names = {x[1] for t in text[top:end] if indent(t) == depth and (x := member.match(t))}
+            families.setdefault((path, top), (names, set()))[1].add(m[1])
+    out, dirs = [], sorted({"/".join(f.split("/")[:2]) for f in files} | {"tools/"})
+    for names, fresh in families.values():
+        old = {x for x in names - fresh if "_" in x}
+        fresh = {x for x in fresh if "_" in x and not re.search(rf"^-.*\b{x}\b", diff, re.M)}
+        if len(old) < 2 or not fresh:
+            continue
+        hits = git(repo, "grep", "-n", "-p", "-w", "-F", *(y for x in old | fresh for y in ("-e", x)),
+                   sha, "--", *dirs, check=False) or ""
+        groups, where = {}, None
+        for hit in hits.splitlines():
+            m = re.match(r"[0-9a-f]+:([^:=]+)([:=])(\d+)[:=](.*)", hit)
+            if not m:
+                continue
+            if m[2] == "=" or where is None or where[0] != m[1]:
+                where = (m[1], m[3], m[4].strip()[:70])
+            if m[2] == ":":
+                groups.setdefault(where, set()).update(re.findall(r"\w+", m[4]))
+        for (f, no, head), words in sorted(groups.items()):
+            named = old & words
+            if len(named) >= max(2, len(old) / 2):
+                out += [f"{x}: not in {f}:{no} `{head}`, which has {len(named)} of its "
+                        f"{len(old)} neighbours" for x in sorted(fresh - words)]
+    return "\n".join(out[:MAX_LEFTOVERS]) or "none"
+
+
 # --- commands --------------------------------------------------------------
 
 def context(a):
@@ -302,6 +354,7 @@ def context(a):
             f"commit {sha}\nbaseline {base}",
             "## Fixes: check\n" + fixes_check(a.repo, git(a.repo, "log", "-1", "--format=%B", sha)),
             "## Removed names still in the tree\n" + leftovers(a.repo, sha, diff),
+            "## Lists that may lack a new member\n" + unlisted(a.repo, sha, diff, files),
             "## Maintainer notes\n" + notes,
             "## Code notes\n" + code_notes(a.repo, base, files, ids, changed, a.full)]))
         print(git(a.repo, "log", "-1", "--format=%h %s", sha).strip())

@@ -33,16 +33,29 @@ never a reason to dismiss a concern.
 
 ## 2. Analyze
 
-Go through every `<analysis_domain>` for every hunk and keep one numbered list
-of candidates. The prompts name sashiko's tools and JSON output; use git and
-plain text instead.
+First write down, for each changed function:
+
+- Every state its object can be in when it runs: still being created, live,
+  owned by another instance, being torn down, dead. Who can reach it in that
+  state? Take each one through the new code.
+- What can happen between its steps: on other CPUs, and in a callee that drops
+  a lock and takes it back.
+- What it relies on without checking: an order of events, the same instance on
+  two calls, a lock held all along. Name the code that guarantees it. If there
+  is none, that is a candidate.
+
+Then go through every `<analysis_domain>` for every hunk and keep one numbered
+list of candidates. The prompts name sashiko's tools and JSON output; use git
+and plain text instead. A hunk that has neither a candidate nor a reason why it
+is fine hasn't been reviewed yet.
 
 - Read code at the reviewed commit, not in the working tree, which may be
   somewhere else: `git show <sha>:<file> | sed -n '<a>,<b>p'`,
   `git grep -n -W <symbol> <sha> -- <dir>`.
 - Search the whole tree for users of what changed, not just the kernel code:
   `tools/`, scripts, selftests and `Documentation/` break too. `context.md`
-  lists the names the patch removes that something still uses.
+  lists the names the patch removes that something still uses, and the functions
+  that name a new member's neighbours but not the member.
 - Batch lookups into one turn, read ranges rather than whole files, and don't
   reread what `commit.txt` already shows.
 - For a range, review in order. If a later commit in the range fixes a problem,
@@ -55,16 +68,32 @@ Settle each candidate with code before reporting it:
 1. Quote the lines at the commit. Check the arithmetic and the config they need.
 2. Show the path: entry point, callers, and the state that makes it fail.
    "Unlikely" doesn't clear a candidate. Code that makes it impossible does.
-3. Before clearing one because a caller prevents it, check all callers. Before
-   reporting one that needs a bad argument, name an in-tree caller or untrusted
-   input that passes it.
-4. Locking: list the locks the callers hold, two or three levels up. For a
+3. Clearing takes the same proof as reporting. If something outside the change
+   makes it safe, such as a caller, a lock or the other side of a race that
+   waits, grep for every function that can be in that place and name the guard
+   in each. One without it is the bug. "Documented" doesn't clear anything:
+   check what relies on the limit that is exceeded.
+4. Before reporting one that needs a bad argument, name an in-tree caller or
+   untrusted input that passes it.
+5. Locking: list the locks the callers hold, two or three levels up. For a
    race, write the interleaving and what should have prevented it. For a
    lifetime bug, say what pins the object on each side.
-5. Read the implementation behind a comment or commit message before trusting it.
-6. Take the author's side and make the best case against the finding. Keep it
+6. Read the implementation behind a comment or commit message before trusting it.
+7. Take the author's side and make the best case against the finding. Keep it
    only if code answers that case.
-7. If the bug is there at the parent commit too, list it as pre-existing.
+8. If the bug is there at the parent commit too, list it as pre-existing.
+
+Then go over the change once more, also when the first pass found nothing, and
+assume that it missed a bug:
+
+- Try to break each clearance. Which other writers, callers, queues or lock
+  holders does it not mention? Grep for the field or function and take each of
+  them through the interleaving.
+- Where the patch changes what a default, flag or permission means, list every
+  place that passes the old value or now gets the new right, and ask what each
+  of them needs in order to work.
+- For each hunk without a candidate, name the worst that happens if it is wrong
+  and look for that.
 
 Drop style, naming and "add a check to be safe" remarks. If a finding is still
 open and a quick build or test can settle it, offer that. Rate what is left
