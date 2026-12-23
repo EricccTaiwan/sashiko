@@ -2,6 +2,7 @@
 name: sashiko
 description: Review a Linux kernel commit, range, patch file or lore thread with sashiko's own review prompts, inside this session on the user's Claude subscription, without an API key. Use when the user asks for a sashiko review or wants to know what sashiko would say about a patch before sending it.
 argument-hint: "[commit | range | patch file | message-id] [full] [report]"
+effort: high
 ---
 
 # Sashiko review
@@ -75,9 +76,9 @@ nothing is left.
 - Findings by severity: file and function, what goes wrong, what triggers it.
 - Candidates you cleared, one line each with the code that clears them.
 - What was skipped or couldn't be checked, and which commit was reviewed.
-- Say it was done in this session with sashiko's prompts. The public bot uses
-  another model and can find other things. If this session wrote the patch, say
-  that too.
+- Say it was done in this session with sashiko's prompts, at `${CLAUDE_EFFORT}`
+  effort. The public bot uses another model and can find other things. If this
+  session wrote the patch, say that too.
 - Only with `report`: write findings as a list reply following `report.md` to
   `sashiko-inline.txt` in the root of the reviewed repository. Never send it.
 

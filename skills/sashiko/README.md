@@ -23,6 +23,24 @@ From a kernel tree, in Claude Code:
     /sashiko HEAD full            every stage on its own, costs much more
     /sashiko HEAD report          also write sashiko-inline.txt
 
+## Effort
+
+The skill runs at `high` effort, whatever the session is set to. This is how
+the levels did on three kernel commits with a bug that was fixed later
+(1f737e46ca6a, 7706d6e4f2e3 and bf9dee58ab56), one run each:
+
+| effort | known bug found | usage per review |
+|--------|-----------------|------------------|
+| max    | 3 of 3          | 1.3M to 2.0M     |
+| high   | 2 of 3          | 0.4M to 0.6M     |
+
+Usage is in input tokens, with output counted 5 times, cache writes 1.25 times
+and cache reads 0.1 times. Three runs are too few to compare the levels
+closely, but expect `high` to miss some bugs. For a patch that matters, start
+Claude Code with a level that takes precedence over the skill's:
+
+    CLAUDE_CODE_EFFORT_LEVEL=max claude
+
 ## Update
 
 `sashiko_context.py` reads the stage prompts, guides and notes from this
