@@ -82,8 +82,13 @@ Claude Code with a level that takes precedence over the skill's:
 ## Update
 
 `sashiko_context.py` reads the stage prompts, guides and notes from this
-checkout, so merging upstream into this branch updates the skill:
+checkout. This branch is always rebased on upstream's main, never merged with it.
+To get the latest version from this fork:
 
-    git pull https://github.com/sashiko-dev/sashiko.git main
+    git pull --rebase
+
+To move it to a newer upstream yourself:
+
+    git pull --rebase https://github.com/sashiko-dev/sashiko.git main
 
 If upstream moves the prompts, the script stops with "cannot parse".
